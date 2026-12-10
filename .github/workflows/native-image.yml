@@ -245,6 +245,7 @@ jobs:
           New-Item -ItemType Directory -Force build/.native-windows | Out-Null
           Copy-Item build/.work/Geyser/bootstrap/standalone/build/libs/Geyser-Standalone.jar build/.native-windows/
           Copy-Item -Recurse build/.work/Geyser/agent-config build/.native-windows/
+          Copy-Item -Recurse build/agent-config-windows build/.native-windows/
           Set-Location build/.native-windows
 
           $nativeImage = Join-Path $env:GRAALVM_HOME "bin/native-image.cmd"
@@ -275,12 +276,14 @@ jobs:
 
           $buildXmx = if ($env:NI_BUILD_JVM_XMX) { $env:NI_BUILD_JVM_XMX } else { "6g" }
           $flags = @(
-            "-H:ConfigurationFileDirectories=$configDir",
+            "-H:ConfigurationFileDirectories=$configDir,agent-config-windows",
             '-H:IncludeResources=^(custom-skulls\.yml|permissions\.yml|.+\.json|.+\.properties|.+\.lang|.+\.dat|META-INF/services/.+|languages/.+|mappings/.+|bedrock/.+|assets/.+|.+\.mcpack|(linux|windows|macos)-[^/]+/native/libdatachannel-java\.(so|dll|dylib))$',
             "--no-fallback",
             "--enable-url-protocols=https,http",
             "--initialize-at-build-time=org.apache.logging.log4j,net.minecrell.terminalconsoleappender,org.jline,org.fusesource.jansi,org.yaml.snakeyaml,java.awt.Color,com.sun.jna",
             "--initialize-at-run-time=sun.awt.HeadlessToolkit,sun.awt.SunHints",
+            # Windows reads DNS servers through JNI: init0 has to run in the image and its fields need registering
+            "--initialize-at-run-time=sun.net.dns.ResolverConfigurationImpl",
             # Keep in sync with build/flags.sh: netty-codec-http's own native-image
             # metadata (new with Geyser 2808f7d's NetherNet transport) asks for
             # --initialize-at-build-time=io.netty, which puts slf4j Log4jLogger objects
