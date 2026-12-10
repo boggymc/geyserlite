@@ -400,23 +400,29 @@ jobs:
 
   build-macos:
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
+          # 7 GB runner, one compile thread keeps the peak under the heap
           - arch: arm64
             runner: macos-latest
-            xmx: 5g
+            java: '25'
+            xmx: 6g
+            threads: 1
+          # 25.0.1 never got through analysis here, 21 is what the windows build uses
           - arch: amd64
             runner: macos-15-intel
-            xmx: 10g
+            java: '21'
+            xmx: 12g
+            threads: 2
     steps:
       - uses: actions/checkout@v6
 
       - uses: graalvm/setup-graalvm@v1
         with:
-          java-version: '25'
+          java-version: ${{ matrix.java }}
           distribution: 'graalvm-community'
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -444,7 +450,11 @@ jobs:
           cp -R build/.work/Geyser/agent-config build/.native-macos/
           source build/flags.sh
           cd build/.native-macos
-          native-image "${NI_FLAGS_COMMON[@]}" -jar Geyser-Standalone.jar --parallelism=2 -o geyserlite
+          flags=()
+          for f in "${NI_FLAGS_COMMON[@]}"; do
+            [[ "${{ matrix.java }}" == 21 && "$f" == -H:+SharedArenaSupport ]] || flags+=("$f")
+          done
+          native-image "${flags[@]}" -jar Geyser-Standalone.jar --parallelism=${{ matrix.threads }} -o geyserlite
           strip geyserlite
           file geyserlite
 
@@ -480,7 +490,8 @@ jobs:
           retention-days: 30
 
   release:
-    if: startsWith(github.ref, 'refs/tags/')
+    # ships whatever built, so one failed mac leg doesn't hold back the rest
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.build-windows.result == 'success' }}
     needs: [build-windows, build-macos]
     runs-on: ubuntu-latest
     steps:
