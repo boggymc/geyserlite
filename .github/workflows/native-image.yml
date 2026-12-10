@@ -7,6 +7,7 @@ name: Build native image
 on:
   push:
     branches: [main]
+    tags: ['v*-*']
     paths:
       - 'build/**'
       - 'mise.toml'
@@ -30,6 +31,7 @@ env:
 
 jobs:
   build:
+    if: github.ref_type != 'tag'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -395,6 +397,108 @@ jobs:
           # build inputs, possibly weeks before the tag (v0.6.1 shipped 0
           # assets at 7 days). Pinned by go/release_native_artifacts_test.go.
           retention-days: 30
+
+  build-macos:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+            xmx: 5g
+          - arch: amd64
+            runner: macos-15-intel
+            xmx: 10g
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm-community'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Apply Geyser overlay
+        run: bash build/apply-overlay.sh
+
+      - name: Build standalone shadow JAR
+        working-directory: build/.work/Geyser
+        run: ./gradlew :standalone:shadowJar --no-daemon
+
+      - name: Complete native-image metadata
+        run: |
+          python3 build/augment-annotation-reflect-config.py \
+            --jar build/.work/Geyser/bootstrap/standalone/build/libs/Geyser-Standalone.jar \
+            --config-dir build/.work/Geyser/agent-config
+          python3 build/mark-reflect-unsafe.py \
+            --config-dir build/.work/Geyser/agent-config
+
+      - name: Build macos executable
+        env:
+          NI_BUILD_JVM_XMX: ${{ matrix.xmx }}
+        run: |
+          mkdir -p build/.native-macos
+          cp build/.work/Geyser/bootstrap/standalone/build/libs/Geyser-Standalone.jar build/.native-macos/
+          cp -R build/.work/Geyser/agent-config build/.native-macos/
+          source build/flags.sh
+          cd build/.native-macos
+          native-image "${NI_FLAGS_COMMON[@]}" -jar Geyser-Standalone.jar --parallelism=2 -o geyserlite
+          strip geyserlite
+          file geyserlite
+
+      - name: Smoke macos executable
+        run: |
+          smoke="$RUNNER_TEMP/geyserlite-smoke"
+          mkdir -p "$smoke"
+          cp build/.native-macos/geyserlite "$smoke/"
+          cp build/.work/Geyser/core/src/main/resources/permissions.yml "$smoke/"
+          cd "$smoke"
+          ./geyserlite --nogui > out.log 2>&1 &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true; cat out.log' EXIT
+          for _ in $(seq 1 90); do
+            grep -q "Started Geyser on UDP port" out.log && exit 0
+            kill -0 $pid 2>/dev/null || exit 1
+            sleep 1
+          done
+          exit 1
+
+      - name: Stage release artifact
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p artifacts
+          cp build/.native-macos/geyserlite artifacts/geyserlite-darwin-${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
+        with:
+          name: geyserlite-darwin-${{ matrix.arch }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: geyserlite-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum geyserlite-* > checksums.txt
+          cat checksums.txt
+          gh release create "${{ github.ref_name }}" -R "${{ github.repository }}" \
+            --title "${{ github.ref_name }}" --notes-from-tag geyserlite-* checksums.txt
 
   # Multi-arch manifest + smoke
   publish-manifest:
