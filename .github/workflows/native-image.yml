@@ -31,7 +31,6 @@ env:
 
 jobs:
   build:
-    if: github.ref_type != 'tag'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -492,7 +491,7 @@ jobs:
   release:
     # ships whatever built, so one failed mac leg doesn't hold back the rest
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.build-windows.result == 'success' }}
-    needs: [build-windows, build-macos]
+    needs: [build, build-windows, build-macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v7
