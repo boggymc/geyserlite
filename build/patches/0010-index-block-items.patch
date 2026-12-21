@@ -1,0 +1,57 @@
+diff --git a/core/src/main/java/org/geysermc/geyser/registry/populator/ItemRegistryPopulator.java b/core/src/main/java/org/geysermc/geyser/registry/populator/ItemRegistryPopulator.java
+index ce1f43e..7898173 100644
+--- a/core/src/main/java/org/geysermc/geyser/registry/populator/ItemRegistryPopulator.java
++++ b/core/src/main/java/org/geysermc/geyser/registry/populator/ItemRegistryPopulator.java
+@@ -284,6 +284,13 @@ public class ItemRegistryPopulator {
+ 
+             BlockMappings blockMappings = BlockRegistries.BLOCKS.forVersion(palette.protocolVersion());
+ 
++            Map<String, List<GeyserBedrockBlock>> blocksByName = new HashMap<>();
++            for (GeyserBedrockBlock block : blockMappings.getBedrockRuntimeMap()) {
++                if (block == null) continue;
++                String name = block.getState().getString("name");
++                blocksByName.computeIfAbsent(name, ignored -> new ArrayList<>()).add(block);
++            }
++
+             Set<Item> javaOnlyItems = new ObjectOpenHashSet<>();
+             Collections.addAll(javaOnlyItems, Items.SPECTRAL_ARROW, Items.TIPPED_ARROW, Items.KNOWLEDGE_BOOK, Items.DEBUG_STICK);
+             if (!GeyserImpl.getInstance().config().gameplay().enableCustomContent()) {
+@@ -393,28 +400,19 @@ public class ItemRegistryPopulator {
+ 
+                             NbtMap requiredBlockStates = requiredBlockStatesBuilder.build();
+                             if (bedrockBlock == null) {
+-                                // We need to loop around again (we can't cache the block tags above) because Bedrock can include states that we don't have a pairing for
+-                                // in it's "preferred" block state - I.E. the first matching block state in the list
+-                                for (GeyserBedrockBlock block : blockMappings.getBedrockRuntimeMap()) {
+-                                    if (block == null) {
+-                                        continue;
+-                                    }
+-                                    NbtMap blockTag = block.getState();
+-                                    if (blockTag.getString("name").equals(correctBedrockIdentifier)) {
+-                                        NbtMap states = blockTag.getCompound("states");
+-                                        boolean valid = true;
+-                                        for (Map.Entry<String, Object> nbtEntry : requiredBlockStates.entrySet()) {
+-                                            if (!states.get(nbtEntry.getKey()).equals(nbtEntry.getValue())) {
+-                                                // A required block state doesn't match - this one is not valid
+-                                                valid = false;
+-                                                break;
+-                                            }
+-                                        }
+-                                        if (valid) {
+-                                            bedrockBlock = block;
++                                for (GeyserBedrockBlock block : blocksByName.getOrDefault(correctBedrockIdentifier, List.of())) {
++                                    NbtMap states = block.getState().getCompound("states");
++                                    boolean valid = true;
++                                    for (Map.Entry<String, Object> nbtEntry : requiredBlockStates.entrySet()) {
++                                        if (!states.get(nbtEntry.getKey()).equals(nbtEntry.getValue())) {
++                                            valid = false;
+                                             break;
+                                         }
+                                     }
++                                    if (valid) {
++                                        bedrockBlock = block;
++                                        break;
++                                    }
+                                 }
+                                 if (bedrockBlock == null) {
+                                     throw new RuntimeException("Could not find a block match for " + entry.getKey());

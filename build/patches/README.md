@@ -68,6 +68,8 @@ Numbered `.patch` files applied to the upstream Geyser source tree by
   (b) disconnects a session with an explicit reason when its tick still cannot be
   scheduled, instead of leaving it hanging. Reference: kanban `t_5cc9131c` /
   `t_ec15de25`, 2026-11-01 NetherNet outage.
+- `0010-index-block-items.patch` looks up the bedrock block for a block item by name
+  instead of scanning the whole palette for every item, which was a big chunk of startup.
 
 ## Generating new patches
 
