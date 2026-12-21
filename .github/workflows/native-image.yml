@@ -404,12 +404,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # 7 GB runner, one compile thread keeps the peak under the heap
-          - arch: arm64
-            runner: macos-latest
-            java: '25'
-            xmx: 6g
-            threads: 1
           # 25.0.1 never got through analysis here, 21 is what the windows build uses
           - arch: amd64
             runner: macos-15-intel
