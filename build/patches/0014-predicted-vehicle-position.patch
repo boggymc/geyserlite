@@ -1,0 +1,41 @@
+diff --git a/core/src/main/java/org/geysermc/geyser/entity/type/LivingEntity.java b/core/src/main/java/org/geysermc/geyser/entity/type/LivingEntity.java
+index 494dd2c73..5fe04ef83 100644
+--- a/core/src/main/java/org/geysermc/geyser/entity/type/LivingEntity.java
++++ b/core/src/main/java/org/geysermc/geyser/entity/type/LivingEntity.java
+@@ -427,7 +427,6 @@ public class LivingEntity extends Entity implements Tickable {
+             if (clientVehicle.shouldSimulateMovement()) {
+                 return;
+             }
+-            clientVehicle.getVehicleComponent().moveRelative(relX, relY, relZ);
+         }
+ 
+         if (shouldLerp() && (relX != 0 || relY != 0 || relZ != 0) && position.distanceSquared(session.getPlayerEntity().position()) < 4096) {
+@@ -440,6 +439,10 @@ public class LivingEntity extends Entity implements Tickable {
+             setHeadYaw(headYaw);
+             setOnGround(isOnGround);
+ 
++            if (this instanceof ClientVehicle clientVehicle) {
++                clientVehicle.getVehicleComponent().moveRelative(relX, relY, relZ);
++            }
++
+             // Lerp position should be used as base if we have lerp steps left to ensure we don't de-sync with the position provided by the server
+             this.lerpPosition = lerpSteps == 0 ? this.position.add(relX, relY, relZ) : this.lerpPosition.add(relX, relY, relZ);
+             this.lerpSteps = 3;
+diff --git a/core/src/main/java/org/geysermc/geyser/translator/protocol/bedrock/entity/player/input/BedrockPlayerAuthInputTranslator.java b/core/src/main/java/org/geysermc/geyser/translator/protocol/bedrock/entity/player/input/BedrockPlayerAuthInputTranslator.java
+index e87e187f5..c326dd034 100644
+--- a/core/src/main/java/org/geysermc/geyser/translator/protocol/bedrock/entity/player/input/BedrockPlayerAuthInputTranslator.java
++++ b/core/src/main/java/org/geysermc/geyser/translator/protocol/bedrock/entity/player/input/BedrockPlayerAuthInputTranslator.java
+@@ -350,9 +350,12 @@ public final class BedrockPlayerAuthInputTranslator extends PacketTranslator<Pla
+             }
+ 
+             vehicle.setPosition(vehiclePosition);
++            if (vehicle instanceof ClientVehicle clientVehicle) {
++                clientVehicle.getVehicleComponent().moveAbsolute(vehiclePosition.toDouble());
++            }
+             ServerboundMoveVehiclePacket moveVehiclePacket = new ServerboundMoveVehiclePacket(
+                 vehiclePosition.toDouble(),
+-                vehicle instanceof BoatEntity ? vehicleRotation.getY() - 90 : vehicleRotation.getY(), vehiclePosition.getX(),
++                vehicle instanceof BoatEntity ? vehicleRotation.getY() - 90 : vehicleRotation.getY(), vehicleRotation.getX(),
+                 vehicle.isOnGround()
+             );
+             session.sendDownstreamGamePacket(moveVehiclePacket);
