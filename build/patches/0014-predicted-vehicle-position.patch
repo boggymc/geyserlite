@@ -1,3 +1,42 @@
+diff --git a/core/src/main/java/org/geysermc/geyser/entity/type/Entity.java b/core/src/main/java/org/geysermc/geyser/entity/type/Entity.java
+index c20850710..707ff49b1 100644
+--- a/core/src/main/java/org/geysermc/geyser/entity/type/Entity.java
++++ b/core/src/main/java/org/geysermc/geyser/entity/type/Entity.java
+@@ -323,11 +323,19 @@ public class Entity implements GeyserEntity {
+         moveRelativeRaw(relX, relY, relZ, yaw, pitch, headYaw, isOnGround);
+     }
+ 
++    public boolean isMovedByClient() {
++        return session.isInClientPredictedVehicle() && !passengers.isEmpty() && passengers.getFirst() == session.getPlayerEntity()
++            && (this instanceof BoatEntity || getFlag(EntityFlag.SADDLED));
++    }
++
+     public void moveRelativeRaw(double relX, double relY, double relZ, float yaw, float pitch, float headYaw, boolean isOnGround) {
+         if (this instanceof ClientVehicle clientVehicle) {
+             if (clientVehicle.shouldSimulateMovement()) {
+                 return;
+             }
++            if (isMovedByClient()) {
++                relX = relY = relZ = 0;
++            }
+             clientVehicle.getVehicleComponent().moveRelative(relX, relY, relZ);
+         }
+ 
+diff --git a/core/src/main/java/org/geysermc/geyser/translator/protocol/java/entity/JavaEntityPositionSyncTranslator.java b/core/src/main/java/org/geysermc/geyser/translator/protocol/java/entity/JavaEntityPositionSyncTranslator.java
+index f54de18cf..ce4e86973 100644
+--- a/core/src/main/java/org/geysermc/geyser/translator/protocol/java/entity/JavaEntityPositionSyncTranslator.java
++++ b/core/src/main/java/org/geysermc/geyser/translator/protocol/java/entity/JavaEntityPositionSyncTranslator.java
+@@ -59,6 +59,10 @@ public class JavaEntityPositionSyncTranslator extends PacketTranslator<Clientbou
+             if (clientVehicle.shouldSimulateMovement()) {
+                 return;
+             }
++            if (entity.isMovedByClient()) {
++                entity.updateRotation(packet.getYRot(), packet.getXRot(), packet.isOnGround());
++                return;
++            }
+             clientVehicle.getVehicleComponent().moveAbsolute(pos.getX(), pos.getY(), pos.getZ());
+         }
+ 
 diff --git a/core/src/main/java/org/geysermc/geyser/entity/type/LivingEntity.java b/core/src/main/java/org/geysermc/geyser/entity/type/LivingEntity.java
 index 494dd2c73..5fe04ef83 100644
 --- a/core/src/main/java/org/geysermc/geyser/entity/type/LivingEntity.java

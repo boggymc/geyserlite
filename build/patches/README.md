@@ -73,8 +73,8 @@ Numbered `.patch` files applied to the upstream Geyser source tree by
 - `0011-arrival-time.patch` passes on how long a login already waited.
 - `0012-floodgate-key-before-bind.patch` loads the Floodgate key before the port opens, so
   nobody who joins right at startup gets kicked for it.
-- `0014-predicted-vehicle-position.patch` stops a horse from jumping ahead when its rider stops
-  steering, and sends its pitch instead of its x position.
+- `0014-predicted-vehicle-position.patch` stops horses and boats from jumping when the rider stops
+  steering, also with a slow server, and sends its pitch instead of its x position.
 
 ## Generating new patches
 
