@@ -1,0 +1,54 @@
+diff --git a/core/src/main/java/org/geysermc/geyser/translator/inventory/InventoryTranslator.java b/core/src/main/java/org/geysermc/geyser/translator/inventory/InventoryTranslator.java
+index 676794e..19a83ec 100644
+--- a/core/src/main/java/org/geysermc/geyser/translator/inventory/InventoryTranslator.java
++++ b/core/src/main/java/org/geysermc/geyser/translator/inventory/InventoryTranslator.java
+@@ -254,7 +254,14 @@ public abstract class InventoryTranslator<Type extends Inventory> {
+     public final void translateRequests(GeyserSession session, Type inventory, List<ItemStackRequest> requests) {
+         boolean refresh = false;
+         ItemStackResponsePacket responsePacket = new ItemStackResponsePacket();
++        IntSet movedSlots = new IntOpenHashSet();
++        int firstSlot = inventory.getOffsetForHotbar(0) - 27;
++        GeyserItemStack[] before = new GeyserItemStack[PLAYER_INVENTORY_SIZE];
+         for (ItemStackRequest request : requests) {
++            for (int i = 0; i < before.length; i++) {
++                before[i] = inventory.getItem(firstSlot + i);
++            }
++
+             ItemStackResponse response;
+             if (request.getActions().length > 0) {
+                 ItemStackRequestAction firstAction = request.getActions()[0];
+@@ -278,6 +285,23 @@ public abstract class InventoryTranslator<Type extends Inventory> {
+             if (response.getResult() != ItemStackResponseStatus.OK) {
+                 // Sync our copy of the inventory with Bedrock's to prevent desyncs
+                 refresh = true;
++            } else {
++                IntSet namedSlots = new IntOpenHashSet();
++                for (ItemStackRequestAction action : request.getActions()) {
++                    if (action instanceof TransferItemStackRequestAction transfer) {
++                        namedSlots.add(bedrockSlotToJava(transfer.getDestination()));
++                    } else if (action instanceof SwapAction swap) {
++                        namedSlots.add(bedrockSlotToJava(swap.getSource()));
++                        namedSlots.add(bedrockSlotToJava(swap.getDestination()));
++                    }
++                }
++                for (int i = 0; i < before.length; i++) {
++                    int slot = firstSlot + i;
++                    GeyserItemStack item = inventory.getItem(slot);
++                    if (item != before[i] && !item.isEmpty() && !namedSlots.contains(slot) && !InventoryUtils.canStack(item, before[i])) {
++                        movedSlots.add(slot);
++                    }
++                }
+             }
+ 
+             responsePacket.getEntries().add(response);
+@@ -287,6 +311,10 @@ public abstract class InventoryTranslator<Type extends Inventory> {
+         if (refresh) {
+             InventoryUtils.updateCursor(session);
+             updateInventory(session, inventory);
++        } else {
++            for (int slot : movedSlots) {
++                updateSlot(session, inventory, slot);
++            }
+         }
+ 
+         // We're done with our batch of inventory requests so this hack should be reset
