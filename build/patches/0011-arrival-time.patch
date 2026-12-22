@@ -1,0 +1,26 @@
+diff --git a/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java b/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
+index 6f9dd73..c793e05 100644
+--- a/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
++++ b/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
+@@ -272,6 +272,7 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
+     private static final String UNKNOWN_LOG_NAME = "This account";
+ 
+     private final GeyserImpl geyser;
++    private final long arrivedNanos = System.nanoTime();
+     private final UpstreamSession upstream;
+     private DownstreamSession downstream;
+     /**
+diff --git a/core/src/main/java/org/geysermc/geyser/session/GeyserSessionAdapter.java b/core/src/main/java/org/geysermc/geyser/session/GeyserSessionAdapter.java
+index 8331e71..5690c12 100644
+--- a/core/src/main/java/org/geysermc/geyser/session/GeyserSessionAdapter.java
++++ b/core/src/main/java/org/geysermc/geyser/session/GeyserSessionAdapter.java
+@@ -106,7 +106,8 @@ public class GeyserSessionAdapter extends SessionAdapter {
+                     return;
+                 }
+ 
+-                addressSuffix = '\0' + new String(encryptedData, StandardCharsets.UTF_8);
++                long waited = (System.nanoTime() - session.getArrivedNanos()) / 1_000_000;
++                addressSuffix = '\0' + new String(encryptedData, StandardCharsets.UTF_8) + "\0geyserlite-waited:" + waited;
+             } else {
+                 addressSuffix = "";
+             }

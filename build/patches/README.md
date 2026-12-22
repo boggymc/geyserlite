@@ -70,6 +70,7 @@ Numbered `.patch` files applied to the upstream Geyser source tree by
   `t_ec15de25`, 2026-11-01 NetherNet outage.
 - `0010-index-block-items.patch` looks up the bedrock block for a block item by name
   instead of scanning the whole palette for every item, which was a big chunk of startup.
+- `0011-arrival-time.patch` passes on how long a login already waited.
 
 ## Generating new patches
 
