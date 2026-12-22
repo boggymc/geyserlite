@@ -67,6 +67,13 @@ IMPLEMENTATION_SHAPE = {
     "methods": [{"name": "<init>", "parameterTypes": []}],
 }
 
+CUMULUS_PACKAGE = "org/geysermc/cumulus/"
+CUMULUS_SHAPE = {
+    "allDeclaredFields": True,
+    "allDeclaredConstructors": True,
+    "unsafeAllocated": True,
+}
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
@@ -138,6 +145,15 @@ def read_configurate_mappings(jar_path: Path) -> dict[str, str]:
     return mappings
 
 
+def read_cumulus_classes(jar_path: Path) -> list[str]:
+    with zipfile.ZipFile(jar_path) as jar:
+        return sorted(
+            name.removesuffix(".class").replace("/", ".")
+            for name in jar.namelist()
+            if name.startswith(CUMULUS_PACKAGE) and name.endswith(".class")
+        )
+
+
 def merge_entry(config: list[dict[str, Any]], by_name: dict[str, dict[str, Any]],
                 class_name: str, shape: dict[str, Any]) -> bool:
     """Add or strengthen one reflect-config entry. Returns True if it changed."""
@@ -206,6 +222,13 @@ def main() -> int:
             if merge_entry(config, by_name, class_name, shape):
                 updated += 1
 
+    cumulus_classes = read_cumulus_classes(args.jar)
+    if not cumulus_classes:
+        print("error: no Cumulus form classes found", file=sys.stderr)
+        return 1
+    for class_name in cumulus_classes:
+        merge_entry(config, by_name, class_name, CUMULUS_SHAPE)
+
     reflect_path.write_text(json.dumps(config, indent=2) + "\n")
     print(
         "annotation reflect metadata: "
@@ -215,6 +238,7 @@ def main() -> int:
         "configurate reflect metadata: "
         f"{len(mappings)} interface implementations registered"
     )
+    print(f"cumulus reflect metadata: {len(cumulus_classes)} form classes registered")
     return 0
 
 
