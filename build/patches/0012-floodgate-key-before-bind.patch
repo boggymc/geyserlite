@@ -1,0 +1,48 @@
+diff --git a/core/src/main/java/org/geysermc/geyser/GeyserImpl.java b/core/src/main/java/org/geysermc/geyser/GeyserImpl.java
+index 3e6fa2d..bac6a6d 100644
+--- a/core/src/main/java/org/geysermc/geyser/GeyserImpl.java
++++ b/core/src/main/java/org/geysermc/geyser/GeyserImpl.java
+@@ -517,6 +517,18 @@ public class GeyserImpl implements GeyserApi, EventRegistrar {
+         // On reload, the new NetherNet server needs what the old provider holds until it stops
+         runIfNonNull(netherNetServer, NetherNetServer::awaitShutdown);
+ 
++        if (config.java().authType() == AuthType.FLOODGATE) {
++            try {
++                Key key = new AesKeyProducer().produceFrom(bootstrap.getFloodgateKeyPath());
++                FloodgateCipher loaded = new AesCipher(new Base64Topping());
++                loaded.init(key);
++                cipher = loaded;
++                logger.debug("Loaded Floodgate key!");
++            } catch (Exception exception) {
++                logger.severe(GeyserLocale.getLocaleStringLog("geyser.auth.floodgate.bad_key"), exception);
++            }
++        }
++
+         // RakNet takes the UDP side of the Bedrock port; NetherNet signaling its TCP side, and WebRTC
+         // the UDP side too if RakNet is not running
+         GeyserConfig.BedrockConfig.Transport transport = config.bedrock().transport();
+@@ -538,20 +550,10 @@ public class GeyserImpl implements GeyserApi, EventRegistrar {
+             logger.error("/_____________\\");
+         }
+ 
+-        if (config.java().authType() == AuthType.FLOODGATE) {
+-            try {
+-                Key key = new AesKeyProducer().produceFrom(bootstrap.getFloodgateKeyPath());
+-                cipher = new AesCipher(new Base64Topping());
+-                cipher.init(key);
+-                logger.debug("Loaded Floodgate key!");
+-                if (config.advanced().bedrock().validateBedrockLogin()) {
+-                    // Note: this is positioned after the bind so the skin uploader doesn't try to run if Geyser fails
+-                    // to load successfully. Spigot complains about class loader if the plugin is disabled.
+-                    skinUploader = new FloodgateSkinUploader(this).start();
+-                }
+-            } catch (Exception exception) {
+-                logger.severe(GeyserLocale.getLocaleStringLog("geyser.auth.floodgate.bad_key"), exception);
+-            }
++        // Note: this is positioned after the bind so the skin uploader doesn't try to run if Geyser fails
++        // to load successfully. Spigot complains about class loader if the plugin is disabled.
++        if (config.java().authType() == AuthType.FLOODGATE && cipher != null && config.advanced().bedrock().validateBedrockLogin()) {
++            skinUploader = new FloodgateSkinUploader(this).start();
+         }
+ 
+         setupMetrics(config, logger);

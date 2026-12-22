@@ -71,6 +71,8 @@ Numbered `.patch` files applied to the upstream Geyser source tree by
 - `0010-index-block-items.patch` looks up the bedrock block for a block item by name
   instead of scanning the whole palette for every item, which was a big chunk of startup.
 - `0011-arrival-time.patch` passes on how long a login already waited.
+- `0012-floodgate-key-before-bind.patch` loads the Floodgate key before the port opens, so
+  nobody who joins right at startup gets kicked for it.
 
 ## Generating new patches
 
