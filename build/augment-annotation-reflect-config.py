@@ -68,8 +68,15 @@ IMPLEMENTATION_SHAPE = {
 }
 
 CUMULUS_PACKAGE = "org/geysermc/cumulus/"
-CUMULUS_SHAPE = {
+GSON_MODELS = (
+    "org/geysermc/mcprotocollib/auth/",
+    "org/geysermc/geyser/dump/",
+    "org/geysermc/geyser/registry/populator/CustomSkullRegistryPopulator$MinimalTexturesPayload",
+    "org/cloudburstmc/netty/signaling/ServerStatus",
+)
+GSON_SHAPE = {
     "allDeclaredFields": True,
+    "allDeclaredMethods": True,
     "allDeclaredConstructors": True,
     "unsafeAllocated": True,
 }
@@ -145,12 +152,12 @@ def read_configurate_mappings(jar_path: Path) -> dict[str, str]:
     return mappings
 
 
-def read_cumulus_classes(jar_path: Path) -> list[str]:
+def read_classes(jar_path: Path, prefix: str) -> list[str]:
     with zipfile.ZipFile(jar_path) as jar:
         return sorted(
             name.removesuffix(".class").replace("/", ".")
             for name in jar.namelist()
-            if name.startswith(CUMULUS_PACKAGE) and name.endswith(".class")
+            if name.startswith(prefix) and name.endswith(".class")
         )
 
 
@@ -222,12 +229,20 @@ def main() -> int:
             if merge_entry(config, by_name, class_name, shape):
                 updated += 1
 
-    cumulus_classes = read_cumulus_classes(args.jar)
+    cumulus_classes = read_classes(args.jar, CUMULUS_PACKAGE)
     if not cumulus_classes:
         print("error: no Cumulus form classes found", file=sys.stderr)
         return 1
     for class_name in cumulus_classes:
-        merge_entry(config, by_name, class_name, CUMULUS_SHAPE)
+        merge_entry(config, by_name, class_name, GSON_SHAPE)
+
+    for prefix in GSON_MODELS:
+        gson_classes = read_classes(args.jar, prefix)
+        if not gson_classes:
+            print(f"error: no classes found for {prefix}", file=sys.stderr)
+            return 1
+        for class_name in gson_classes:
+            merge_entry(config, by_name, class_name, GSON_SHAPE)
 
     reflect_path.write_text(json.dumps(config, indent=2) + "\n")
     print(
