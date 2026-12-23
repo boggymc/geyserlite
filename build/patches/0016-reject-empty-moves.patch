@@ -1,0 +1,15 @@
+diff --git a/core/src/main/java/org/geysermc/geyser/translator/inventory/InventoryTranslator.java b/core/src/main/java/org/geysermc/geyser/translator/inventory/InventoryTranslator.java
+index 19a83ec4d..1384870f7 100644
+--- a/core/src/main/java/org/geysermc/geyser/translator/inventory/InventoryTranslator.java
++++ b/core/src/main/java/org/geysermc/geyser/translator/inventory/InventoryTranslator.java
+@@ -353,6 +353,10 @@ public abstract class InventoryTranslator<Type extends Inventory> {
+                     boolean isSourceCursor = isCursor(transferAction.getSource());
+                     boolean isDestCursor = isCursor(transferAction.getDestination());
+ 
++                    if (transferAction.getSource().getContainerName().getContainer() != ContainerSlotType.CREATED_OUTPUT && (isSourceCursor ? plan.getCursor().isEmpty() : getSlotType(sourceSlot) == SlotType.NORMAL && plan.getItem(sourceSlot).isEmpty())) {
++                        return rejectRequest(request);
++                    }
++
+                     if (this instanceof PlayerInventoryTranslator) {
+                         if (destSlot == 5) {
+                             // only set the head if the destination is the head slot
