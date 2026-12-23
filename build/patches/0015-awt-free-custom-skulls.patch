@@ -1,0 +1,98 @@
+diff --git a/core/src/main/java/org/geysermc/geyser/pack/SkullResourcePackManager.java b/core/src/main/java/org/geysermc/geyser/pack/SkullResourcePackManager.java
+index 936f41899..3a80f4334 100644
+--- a/core/src/main/java/org/geysermc/geyser/pack/SkullResourcePackManager.java
++++ b/core/src/main/java/org/geysermc/geyser/pack/SkullResourcePackManager.java
+@@ -25,6 +25,9 @@
+ 
+ package org.geysermc.geyser.pack;
+ 
++import ar.com.hjg.pngj.ImageInfo;
++import ar.com.hjg.pngj.ImageLineInt;
++import ar.com.hjg.pngj.PngWriter;
+ import it.unimi.dsi.fastutil.Pair;
+ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
+ import org.checkerframework.checker.nullness.qual.Nullable;
+@@ -36,9 +39,6 @@ import org.geysermc.geyser.registry.type.CustomSkull;
+ import org.geysermc.geyser.skin.SkinProvider;
+ import org.geysermc.geyser.util.FileUtils;
+ 
+-import javax.imageio.ImageIO;
+-import java.awt.*;
+-import java.awt.image.BufferedImage;
+ import java.io.*;
+ import java.nio.ByteBuffer;
+ import java.nio.charset.StandardCharsets;
+@@ -118,29 +118,45 @@ public class SkullResourcePackManager {
+             return;
+         }
+ 
+-        BufferedImage image = SkinProvider.requestImage(skinUrl, false);
++        byte[] skin;
++        try {
++            skin = SkinProvider.requestSkinImageData(skinUrl);
++        } catch (IllegalStateException e) {
++            throw new IOException(e);
++        }
++
+         // Resize skins to 48x16 to save on space and memory
+-        BufferedImage skullTexture = new BufferedImage(48, 16, image.getType());
++        byte[] skull = new byte[48 * 16 * 4];
+         // Reorder skin parts to fit into the space
+         // Right, Front, Left, Back, Top, Bottom - head
+         // Right, Front, Left, Back, Top, Bottom - hat
+-        Graphics g = skullTexture.createGraphics();
+-        // Right, Front, Left, Back of the head
+-        g.drawImage(image, 0, 0, 32, 8, 0, 8, 32, 16, null);
+-        // Right, Front, Left, Back of the hat
+-        g.drawImage(image, 0, 8, 32, 16, 32, 8, 64, 16, null);
+-        // Top and bottom of the head
+-        g.drawImage(image, 32, 0, 48, 8, 8, 0, 24, 8, null);
+-        // Top and bottom of the hat
+-        g.drawImage(image, 32, 8, 48, 16, 40, 0, 56, 8, null);
+-        g.dispose();
+-        image.flush();
+-
+-        ImageIO.write(skullTexture, "png", skinPath.toFile());
++        copyPart(skin, 0, 8, skull, 0, 0, 32);
++        copyPart(skin, 32, 8, skull, 0, 8, 32);
++        copyPart(skin, 8, 0, skull, 32, 0, 16);
++        copyPart(skin, 40, 0, skull, 32, 8, 16);
++
++        ImageInfo info = new ImageInfo(48, 16, 8, true);
++        ByteArrayOutputStream encoded = new ByteArrayOutputStream();
++        PngWriter writer = new PngWriter(encoded, info);
++        for (int y = 0; y < 16; y++) {
++            ImageLineInt line = new ImageLineInt(info);
++            for (int i = 0; i < 48 * 4; i++) {
++                line.getScanline()[i] = skull[y * 48 * 4 + i] & 0xFF;
++            }
++            writer.writeRow(line);
++        }
++        writer.end();
++        Files.write(skinPath, encoded.toByteArray());
+         SKULL_SKINS.put(skinHash, skinPath);
+         GeyserImpl.getInstance().getLogger().debug("Cached player skull to " + skinPath + " for " + skinHash);
+     }
+ 
++    private static void copyPart(byte[] skin, int fromX, int fromY, byte[] skull, int toX, int toY, int width) {
++        for (int y = 0; y < 8; y++) {
++            System.arraycopy(skin, ((fromY + y) * 64 + fromX) * 4, skull, ((toY + y) * 48 + toX) * 4, width * 4);
++        }
++    }
++
+     public static void cleanSkullSkinCache() {
+         // No need to clean up if skin cache does not exist
+         if (!Files.exists(SKULL_SKIN_CACHE_PATH)) {
+diff --git a/core/src/main/java/org/geysermc/geyser/skin/SkinProvider.java b/core/src/main/java/org/geysermc/geyser/skin/SkinProvider.java
+index ed7288a94..50254ad76 100644
+--- a/core/src/main/java/org/geysermc/geyser/skin/SkinProvider.java
++++ b/core/src/main/java/org/geysermc/geyser/skin/SkinProvider.java
+@@ -525,7 +525,7 @@ public class SkinProvider {
+     }
+ 
+     @SuppressWarnings("ResultOfMethodCallIgnored")
+-    private static byte[] requestSkinImageData(String imageUrl) throws IOException {
++    public static byte[] requestSkinImageData(String imageUrl) throws IOException {
+         File imageFile = GeyserImpl.getInstance().getBootstrap().getConfigFolder().resolve("cache").resolve("images")
+                 .resolve(UUID.nameUUIDFromBytes(imageUrl.getBytes()) + ".png").toFile();
+         SkinPngDecoder.Image image = null;

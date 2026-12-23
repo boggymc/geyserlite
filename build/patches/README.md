@@ -75,6 +75,7 @@ Numbered `.patch` files applied to the upstream Geyser source tree by
   nobody who joins right at startup gets kicked for it.
 - `0014-predicted-vehicle-position.patch` stops horses and boats from jumping when the rider stops
   steering, also with a slow server, and sends its pitch instead of its x position.
+- `0015-awt-free-custom-skulls.patch` lets the native build start with custom skulls in the config.
 
 ## Generating new patches
 

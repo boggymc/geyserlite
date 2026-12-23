@@ -71,6 +71,8 @@ CUMULUS_PACKAGE = "org/geysermc/cumulus/"
 GSON_MODELS = (
     "org/geysermc/mcprotocollib/auth/",
     "org/geysermc/geyser/dump/",
+    "org/geysermc/geyser/api/util/PlatformType",
+    "org/geysermc/geyser/text/AsteriskSerializer",
     "org/geysermc/geyser/registry/populator/CustomSkullRegistryPopulator$MinimalTexturesPayload",
     "org/cloudburstmc/netty/signaling/ServerStatus",
 )
