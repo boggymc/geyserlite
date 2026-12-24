@@ -1,0 +1,264 @@
+diff --git a/core/src/main/java/org/geysermc/geyser/network/bedrock/UpstreamPacketHandler.java b/core/src/main/java/org/geysermc/geyser/network/bedrock/UpstreamPacketHandler.java
+index 3974ca2a3..08b20baa2 100644
+--- a/core/src/main/java/org/geysermc/geyser/network/bedrock/UpstreamPacketHandler.java
++++ b/core/src/main/java/org/geysermc/geyser/network/bedrock/UpstreamPacketHandler.java
+@@ -26,6 +26,8 @@
+ package org.geysermc.geyser.network.bedrock;
+ 
+ import io.netty.buffer.Unpooled;
++import io.netty.channel.ChannelHandlerContext;
++import io.netty.channel.ChannelInboundHandlerAdapter;
+ import org.cloudburstmc.math.vector.Vector2f;
+ import org.cloudburstmc.protocol.bedrock.BedrockDisconnectReasons;
+ import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
+@@ -36,6 +38,8 @@ import org.cloudburstmc.protocol.bedrock.netty.codec.compression.CompressionStra
+ import org.cloudburstmc.protocol.bedrock.netty.codec.compression.SimpleCompressionStrategy;
+ import org.cloudburstmc.protocol.bedrock.netty.codec.compression.ZlibCompression;
+ import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
++import org.cloudburstmc.protocol.bedrock.netty.codec.encryption.BedrockEncryptionDecoder;
++import org.cloudburstmc.protocol.bedrock.packet.ClientToServerHandshakePacket;
+ import org.cloudburstmc.protocol.bedrock.packet.LoginPacket;
+ import org.cloudburstmc.protocol.bedrock.packet.ModalFormResponsePacket;
+ import org.cloudburstmc.protocol.bedrock.packet.NetworkSettingsPacket;
+@@ -89,6 +93,9 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
+ 
+     private boolean networkSettingsRequested = false;
+     private boolean receivedLoginPacket = false;
++    private boolean awaitingHandshake = false;
++    private boolean encryptedInputSeen = false;
++    private int loginProtocolVersion;
+     private boolean finishedResourcePackSending = false;
+     private final Deque<String> packsToSend = new ArrayDeque<>();
+     private final Map<UUID, BitSet> sentChunks = new HashMap<>();
+@@ -113,6 +120,17 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
+         return translateAndDefault(packet);
+     }
+ 
++    @Override
++    public PacketSignal handlePacket(BedrockPacket packet) {
++        if (awaitingHandshake && !(encryptedInputSeen && packet instanceof ClientToServerHandshakePacket)) {
++            if (!session.isClosed()) {
++                session.disconnect("Invalid packet received!");
++            }
++            return PacketSignal.HANDLED;
++        }
++        return super.handlePacket(packet);
++    }
++
+     private boolean setCorrectCodec(int protocolVersion) {
+         BedrockCodec packetCodec = GameProtocol.getBedrockCodec(protocolVersion);
+         if (packetCodec == null) {
+@@ -198,7 +216,8 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
+         }
+         receivedLoginPacket = true;
+ 
+-        LoginEncryptionUtils.encryptPlayerConnection(session, loginPacket);
++        loginProtocolVersion = loginPacket.getProtocolVersion();
++        awaitingHandshake = LoginEncryptionUtils.encryptPlayerConnection(session, loginPacket);
+ 
+         if (session.isClosed()) {
+             // Can happen if Xbox validation fails
+@@ -206,16 +225,43 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
+             return PacketSignal.HANDLED;
+         }
+ 
+-        if (geyser.getSessionManager().isXuidAlreadyPending(session.xuid()) || geyser.getSessionManager().sessionByXuid(session.xuid()) != null) {
++        if (awaitingHandshake) {
++            session.getUpstream().getSession().getPeer().getChannel().pipeline()
++                .addAfter(BedrockEncryptionDecoder.NAME, "geyser-encrypted-input", new ChannelInboundHandlerAdapter() {
++                    @Override
++                    public void channelRead(ChannelHandlerContext ctx, Object msg) {
++                        encryptedInputSeen = true;
++                        ctx.pipeline().remove(this);
++                        ctx.fireChannelRead(msg);
++                    }
++                });
++            return PacketSignal.HANDLED;
++        }
++        return finishLogin();
++    }
++
++    @Override
++    public PacketSignal handle(ClientToServerHandshakePacket packet) {
++        if (!awaitingHandshake) {
++            return PacketSignal.HANDLED;
++        }
++        awaitingHandshake = false;
++        return finishLogin();
++    }
++
++    private PacketSignal finishLogin() {
++        if (session.isXuidProven()) {
++            geyser.getSessionManager().replaceSessions(session);
++        } else if (geyser.getSessionManager().isXuidAlreadyPending(session.xuid()) || geyser.getSessionManager().sessionByXuid(session.xuid()) != null) {
+             session.disconnect(GeyserLocale.getLocaleStringLog("geyser.auth.already_loggedin", session.bedrockUsername()));
+             return PacketSignal.HANDLED;
++        } else {
++            geyser.getSessionManager().addPendingSession(session);
+         }
+ 
+         // Set the block translation based off of version
+-        session.setBlockMappings(BlockRegistries.BLOCKS.forVersion(loginPacket.getProtocolVersion()));
+-        session.setItemMappings(Registries.ITEMS.forVersion(loginPacket.getProtocolVersion()));
+-
+-        geyser.getSessionManager().addPendingSession(session);
++        session.setBlockMappings(BlockRegistries.BLOCKS.forVersion(loginProtocolVersion));
++        session.setItemMappings(Registries.ITEMS.forVersion(loginProtocolVersion));
+ 
+         // Fire SessionInitializeEvent here as we now know the client data
+         geyser.eventBus().fire(new SessionInitializeEvent(session));
+diff --git a/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java b/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
+index 620cfc364..18c075f3a 100644
+--- a/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
++++ b/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
+@@ -282,6 +282,8 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
+     private final EventLoop tickEventLoop;
+     @Setter
+     private AuthData authData;
++    @Setter
++    private boolean xuidProven;
+     private BedrockClientData clientData;
+     /**
+      * Used for Floodgate skin uploading
+diff --git a/core/src/main/java/org/geysermc/geyser/session/SessionManager.java b/core/src/main/java/org/geysermc/geyser/session/SessionManager.java
+index c71cb7347..fcc1a1e4f 100644
+--- a/core/src/main/java/org/geysermc/geyser/session/SessionManager.java
++++ b/core/src/main/java/org/geysermc/geyser/session/SessionManager.java
+@@ -69,12 +69,21 @@ public final class SessionManager {
+ 
+     public void removeSession(GeyserSession session) {
+         UUID uuid = session.getPlayerEntity().uuid();
+-        if (uuid == null || sessions.remove(uuid) == null) {
++        if (uuid == null || !sessions.remove(uuid, session)) {
+             // Connection was likely pending
+             pendingSessions.remove(session);
+         }
+     }
+ 
++    public synchronized void replaceSessions(GeyserSession session) {
++        for (GeyserSession other : getAllSessions()) {
++            if (other.xuid().equals(session.xuid())) {
++                other.disconnect(GeyserLocale.getPlayerLocaleString("geyser.auth.already_loggedin", other.locale(), other.bedrockUsername()));
++            }
++        }
++        addPendingSession(session);
++    }
++
+     public boolean isXuidAlreadyPending(String xuid) {
+         for (GeyserSession session : pendingSessions) {
+             if (session.xuid().equals(xuid)) {
+diff --git a/core/src/main/java/org/geysermc/geyser/util/LoginEncryptionUtils.java b/core/src/main/java/org/geysermc/geyser/util/LoginEncryptionUtils.java
+index f8f5956b5..c00e8b853 100644
+--- a/core/src/main/java/org/geysermc/geyser/util/LoginEncryptionUtils.java
++++ b/core/src/main/java/org/geysermc/geyser/util/LoginEncryptionUtils.java
+@@ -59,18 +59,22 @@ import java.util.function.BiConsumer;
+ public class LoginEncryptionUtils {
+     private static boolean HAS_SENT_ENCRYPTION_MESSAGE = false;
+ 
+-    public static void encryptPlayerConnection(GeyserSession session, LoginPacket loginPacket) {
+-        encryptConnectionWithCert(session, loginPacket.getAuthPayload(), loginPacket.getClientJwt());
++    static {
++        System.setProperty("cloudburst.validateEncryption", "true");
+     }
+ 
+-    private static void encryptConnectionWithCert(GeyserSession session, AuthPayload authPayload, String jwt) {
++    public static boolean encryptPlayerConnection(GeyserSession session, LoginPacket loginPacket) {
++        return encryptConnectionWithCert(session, loginPacket.getAuthPayload(), loginPacket.getClientJwt());
++    }
++
++    private static boolean encryptConnectionWithCert(GeyserSession session, AuthPayload authPayload, String jwt) {
+         try {
+             GeyserImpl geyser = session.getGeyser();
+ 
+             // Regardless of auth type, we don't support guest type accounts used for splitscreen
+             if (authPayload.getAuthType() == AuthType.GUEST) {
+                 session.disconnect(GeyserLocale.getLocaleStringLog("geyser.network.remote.invalid_xbox_account"));
+-                return;
++                return false;
+             }
+ 
+             ChainValidationResult result = EncryptionUtils.validatePayload(authPayload);
+@@ -78,7 +82,7 @@ public class LoginEncryptionUtils {
+             geyser.getLogger().debug("Is player data signed? %s", result.signed());
+             if (!result.signed() && session.getGeyser().config().advanced().bedrock().validateBedrockLogin()) {
+                 session.disconnect(GeyserLocale.getLocaleStringLog("geyser.network.remote.invalid_xbox_account"));
+-                return;
++                return false;
+             }
+ 
+             // Should always be present, but hey, why not make it safe :D
+@@ -110,7 +114,7 @@ public class LoginEncryptionUtils {
+                     && session.getUpstream().getSession().getPeer() instanceof NetherNetPeer) {
+                 if (refusedByBinding(geyser, session, TransportIdentityBinding.mismatch(
+                         session.getUpstream().getSession().getPeer().getChannel(), identityPublicKey))) {
+-                    return;
++                    return false;
+                 }
+             }
+ 
+@@ -124,28 +128,31 @@ public class LoginEncryptionUtils {
+                     session.getUpstream().setInetAddress(new InetSocketAddress(waterdogIp, 0));
+                 } else {
+                     session.disconnect("Did not receive IP and xuid forwarded from the proxy!");
+-                    return;
++                    return false;
+                 }
+                 // The proxy authenticated this player, so there is no key of theirs to compare.
+                 // Spending the binding is what stops the admission expiring under a live session,
+                 // and it only happens once the forwarded fields above have been accepted.
+                 if (refusedByBinding(geyser, session, TransportIdentityBinding.acceptForwardedIdentity(
+                         session.getUpstream().getSession().getPeer().getChannel()))) {
+-                    return;
++                    return false;
+                 }
+             }
+             session.setAuthData(new AuthData(extraData.displayName, extraData.identity, xuid, issuedAt, extraData.minecraftId));
+ 
++            session.setXuidProven(result.signed() && !geyser.config().advanced().bedrock().useWaterdogpeForwarding() && xuid != null && !xuid.isBlank());
++
+             // Thanks 26.44, we love protocol bumps without protocol version bumps
+             CodecProcessor.updateCodec(session.getUpstream(), data.getGameVersion());
+ 
+             try {
+-                startEncryptionHandshake(session, identityPublicKey);
++                boolean awaitingHandshake = startEncryptionHandshake(session, identityPublicKey);
+                 recordVerifiedIngress(session,
+                         authPayload instanceof CertificateChainPayload
+                                 ? "minecraft_legacy_chain+client_jwt+ecdh_v1"
+                                 : "minecraft_full_jwks+client_jwt+ecdh_v1",
+                         result.signed());
++                return awaitingHandshake;
+             } catch (Throwable e) {
+                 // An error can be thrown on older Java 8 versions about an invalid key
+                 if (geyser.config().debugMode()) {
+@@ -153,6 +160,8 @@ public class LoginEncryptionUtils {
+                 }
+ 
+                 sendEncryptionFailedMessage(geyser);
++                session.disconnect("disconnectionScreen.internalError.cantConnect");
++                return false;
+             }
+         } catch (Exception ex) {
+             session.disconnect("disconnectionScreen.internalError.cantConnect");
+@@ -163,11 +172,11 @@ public class LoginEncryptionUtils {
+     static void recordVerifiedIngress(GeyserSession session, String verificationMethod, boolean signed) {
+         GeyserLiteVerifiedIngressProducer.authenticated(session, verificationMethod, signed);
+     }
+-    private static void startEncryptionHandshake(GeyserSession session, PublicKey key) throws Exception {
++    private static boolean startEncryptionHandshake(GeyserSession session, PublicKey key) throws Exception {
+         if (session.getUpstream().getSession().getPeer() instanceof NetherNetPeer) {
+             // The data channel is already encrypted by DTLS, so the peer ignores an encryption key.
+             // Sending the handshake anyway would have the client encrypt what the server cannot read.
+-            return;
++            return false;
+         }
+ 
+         KeyPair serverKeyPair = EncryptionUtils.createKeyPair();
+@@ -179,6 +188,7 @@ public class LoginEncryptionUtils {
+ 
+         SecretKey encryptionKey = EncryptionUtils.getSecretKey(serverKeyPair.getPrivate(), key, token);
+         session.getUpstream().getSession().enableEncryption(encryptionKey);
++        return true;
+     }
+ 
+     /**
