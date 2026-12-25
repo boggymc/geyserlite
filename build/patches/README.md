@@ -79,6 +79,7 @@ Numbered `.patch` files applied to the upstream Geyser source tree by
 - `0016-reject-empty-moves.patch` turns down a move out of an empty slot, so no ghost item stays behind.
 - `0017-take-over-lost-sessions.patch` lets a player with a signed login back in right away after a lost connection. Every login waits for the encryption handshake first.
 - `0018-count-every-press.patch` lets quick clicks on the same block through. Only the repeats of a held button still get limited.
+- `0019-whole-language-files.patch` downloads languages into a temp file first, so nobody reads half of one while joining.
 
 ## Generating new patches
 
