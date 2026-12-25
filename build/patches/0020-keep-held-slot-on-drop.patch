@@ -1,0 +1,17 @@
+diff --git a/core/src/main/java/org/geysermc/geyser/translator/protocol/bedrock/BedrockInventoryTransactionTranslator.java b/core/src/main/java/org/geysermc/geyser/translator/protocol/bedrock/BedrockInventoryTransactionTranslator.java
+index a31736fd6..b2a581489 100644
+--- a/core/src/main/java/org/geysermc/geyser/translator/protocol/bedrock/BedrockInventoryTransactionTranslator.java
++++ b/core/src/main/java/org/geysermc/geyser/translator/protocol/bedrock/BedrockInventoryTransactionTranslator.java
+@@ -125,7 +125,11 @@ public class BedrockInventoryTransactionTranslator extends PacketTranslator<Inve
+         // which means that if the player quickly switch to an item then drop it/use it within a single tick,
+         // we will receive the use item first, causing Geyser to send use item/drop item for the wrong item.
+         // which is pretty important for thing like attribute swapping, so we have to check if the slot has changed.
+-        if (packet.getHotbarSlot() != session.getPlayerInventory().getHeldItemSlot()) {
++        boolean hasHotbarSlot = switch (packet.getTransactionType()) {
++            case ITEM_USE, ITEM_USE_ON_ENTITY, ITEM_RELEASE -> true;
++            default -> false;
++        };
++        if (hasHotbarSlot && packet.getHotbarSlot() != session.getPlayerInventory().getHeldItemSlot()) {
+             session.switchHeldSlot(packet.getHotbarSlot());
+         }
+ 
