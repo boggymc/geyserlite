@@ -81,6 +81,7 @@ Numbered `.patch` files applied to the upstream Geyser source tree by
 - `0018-count-every-press.patch` lets quick clicks on the same block through. Only the repeats of a held button still get limited.
 - `0019-whole-language-files.patch` downloads languages into a temp file first, so nobody reads half of one while joining.
 - `0020-keep-held-slot-on-drop.patch` keeps the held slot when a player drops something. Drops don't say which slot is held, so it always went back to the first one.
+- `0021-language-loading.patch` lets several players load languages at once and gives up on a download that hangs for 10 seconds.
 
 ## Generating new patches
 

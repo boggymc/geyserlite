@@ -1,0 +1,26 @@
+diff --git a/core/src/main/java/org/geysermc/geyser/text/MinecraftLocale.java b/core/src/main/java/org/geysermc/geyser/text/MinecraftLocale.java
+index bb4266e86..c57c2adf3 100644
+--- a/core/src/main/java/org/geysermc/geyser/text/MinecraftLocale.java
++++ b/core/src/main/java/org/geysermc/geyser/text/MinecraftLocale.java
+@@ -49,7 +49,7 @@ import java.util.concurrent.ConcurrentHashMap;
+ 
+ public class MinecraftLocale {
+ 
+-    public static final Map<String, Map<String, String>> LOCALE_MAPPINGS = new HashMap<>();
++    public static final Map<String, Map<String, String>> LOCALE_MAPPINGS = new ConcurrentHashMap<>();
+ 
+     private static final Map<String, Object> DOWNLOAD_LOCKS = new ConcurrentHashMap<>();
+ 
+diff --git a/core/src/main/java/org/geysermc/geyser/util/WebUtils.java b/core/src/main/java/org/geysermc/geyser/util/WebUtils.java
+index 86f9f6679..4517b5ff7 100644
+--- a/core/src/main/java/org/geysermc/geyser/util/WebUtils.java
++++ b/core/src/main/java/org/geysermc/geyser/util/WebUtils.java
+@@ -124,6 +124,8 @@ public class WebUtils {
+         try {
+             HttpURLConnection con = (HttpURLConnection) new URL(reqURL).openConnection();
+             con.setRequestProperty("User-Agent", getUserAgent());
++            con.setConnectTimeout(10000);
++            con.setReadTimeout(10000);
+             checkResponseCode(con);
+             try (InputStream in = con.getInputStream()) {
+                 AssetUtils.saveFile(path, in, con.getContentLengthLong());
