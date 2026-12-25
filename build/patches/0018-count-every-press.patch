@@ -1,0 +1,46 @@
+diff --git a/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java b/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
+index 18c075f3a..a27ceb238 100644
+--- a/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
++++ b/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
+@@ -687,6 +687,9 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
+     @Setter
+     private long lastInteractionTime;
+ 
++    @Setter
++    private long lastInteractionTick;
++
+     /**
+      * Stores whether the player intended to place a bucket.
+      */
+diff --git a/core/src/main/java/org/geysermc/geyser/translator/protocol/bedrock/BedrockInventoryTransactionTranslator.java b/core/src/main/java/org/geysermc/geyser/translator/protocol/bedrock/BedrockInventoryTransactionTranslator.java
+index c57137368..a31736fd6 100644
+--- a/core/src/main/java/org/geysermc/geyser/translator/protocol/bedrock/BedrockInventoryTransactionTranslator.java
++++ b/core/src/main/java/org/geysermc/geyser/translator/protocol/bedrock/BedrockInventoryTransactionTranslator.java
+@@ -38,6 +38,7 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
+ import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryActionData;
+ import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventorySource;
+ import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTransactionType;
++import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.ItemUseTransaction;
+ import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.LegacySetItemSlotData;
+ import org.cloudburstmc.protocol.bedrock.packet.ContainerOpenPacket;
+ import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
+@@ -212,7 +213,10 @@ public class BedrockInventoryTransactionTranslator extends PacketTranslator<Inve
+ 
+                         // Check to make sure the client isn't spamming interaction
+                         // Based on Nukkit 1.0, with changes to ensure holding down still works
+-                        boolean hasAlreadyClicked = System.currentTimeMillis() - session.getLastInteractionTime() < 110.0 &&
++                        boolean isRepeat = packet.getTriggerType() == ItemUseTransaction.TriggerType.PLAYER_INPUT
++                                ? session.getClientTicks() == session.getLastInteractionTick()
++                                : System.currentTimeMillis() - session.getLastInteractionTime() < 110.0;
++                        boolean hasAlreadyClicked = isRepeat &&
+                                 packetBlockPosition.distanceSquared(session.getLastInteractionBlockPosition()) < 0.00001 &&
+                                 packet.getBlockFace() == session.getLastInteractionBlockFace();
+                         session.setLastInteractionBlockPosition(packetBlockPosition);
+@@ -225,6 +229,7 @@ public class BedrockInventoryTransactionTranslator extends PacketTranslator<Inve
+                         } else {
+                             // Only update the interaction time if it's valid - that way holding down still works.
+                             session.setLastInteractionTime(System.currentTimeMillis());
++                            session.setLastInteractionTick(session.getClientTicks());
+                         }
+ 
+                         if (isIncorrectHeldItem(session, packet)) {
